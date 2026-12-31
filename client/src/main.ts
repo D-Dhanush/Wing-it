@@ -2,7 +2,7 @@ import { Component, ElementRef, ViewChild, AfterViewInit, HostListener } from '@
 import { bootstrapApplication } from '@angular/platform-browser';
 
 type Img = 'bird' | 'pillar' | 'background';
-type Snd = 'crash' | 'gameover';
+type Snd = 'pass' | 'gameover';
 interface Clip { buf: AudioBuffer; start: number; end: number; }
 
 function db(): Promise<IDBDatabase> {
@@ -62,7 +62,7 @@ async function gamify(file: Blob, w: number, h: number, cut: boolean) {
       }
       <h2>Sounds</h2>
       @for (s of sounds; track s) {
-        <fieldset><legend>{{ s === 'crash' ? 'Crash' : 'Game over' }}</legend>
+        <fieldset><legend>{{ s === 'pass' ? 'Passing a pillar (up to 1 s)' : 'Game over' }}</legend>
           <input type="file" accept="audio/*" (change)="audio(s, $event)">
           @if (clips[s]; as c) {
             <label>From {{ c.start.toFixed(1) }} s <input type="range" min="0" [max]="c.buf.duration" step="0.1" [value]="c.start" (input)="trim(s, 'start', $event)"></label>
@@ -94,7 +94,7 @@ async function gamify(file: Blob, w: number, h: number, cut: boolean) {
 class App implements AfterViewInit {
   @ViewChild('game') ref!: ElementRef<HTMLCanvasElement>;
   images: Img[] = ['bird', 'pillar', 'background'];
-  sounds: Snd[] = ['gameover'];
+  sounds: Snd[] = ['pass', 'gameover'];
   sprites: Partial<Record<Img, HTMLCanvasElement>> = {};
   clips: Partial<Record<Snd, Clip>> = {};
   error = '';
@@ -134,7 +134,7 @@ class App implements AfterViewInit {
     const file = (e.target as HTMLInputElement).files?.[0]; if (!file) return;
     try {
       const buf = await this.ac.decodeAudioData(await file.arrayBuffer());
-      this.clips[key] = { buf, start: 0, end: Math.min(buf.duration, 5) };
+      this.clips[key] = { buf, start: 0, end: Math.min(buf.duration, key === 'pass' ? 0.5 : 5) };
       await put(key, { file, start: 0, end: this.clips[key]!.end }); this.error = '';
     } catch { this.error = 'That sound could not be read. Try an MP3 or WAV.'; }
   }
@@ -145,17 +145,17 @@ class App implements AfterViewInit {
   }
   private playing?: AudioScheduledSourceNode;
   play(key: Snd) {
-    this.ac.resume(); this.playing?.stop();
+    this.ac.resume(); if (key === 'gameover') this.playing?.stop();
     const c = this.clips[key], at = this.ac.currentTime;
     if (c) {
-      const src = this.ac.createBufferSource(); src.buffer = c.buf; src.connect(this.ac.destination); this.playing = src;
-      src.start(at, c.start, Math.max(c.end - c.start, 0.1)); return;
+      const src = this.ac.createBufferSource(); src.buffer = c.buf; src.connect(this.ac.destination); if (key === 'gameover') this.playing = src;
+      const len = Math.max(c.end - c.start, 0.1); src.start(at, c.start, key === 'pass' ? Math.min(len, 1) : len); return;
     }
     const o = this.ac.createOscillator(), g = this.ac.createGain();
-    o.type = 'square'; o.frequency.setValueAtTime(key === 'crash' ? 180 : 440, at);
-    o.frequency.exponentialRampToValueAtTime(key === 'crash' ? 40 : 110, at + 0.4);
-    g.gain.setValueAtTime(0.15, at); g.gain.exponentialRampToValueAtTime(0.001, at + 0.4);
-    o.connect(g).connect(this.ac.destination); this.playing = o; o.start(at); o.stop(at + 0.4);
+    o.type = 'square'; o.frequency.setValueAtTime(key === 'pass' ? 660 : 440, at);
+    o.frequency.exponentialRampToValueAtTime(key === 'pass' ? 990 : 110, at + (key === 'pass' ? 0.15 : 0.4));
+    g.gain.setValueAtTime(0.15, at); g.gain.exponentialRampToValueAtTime(0.001, at + (key === 'pass' ? 0.15 : 0.4));
+    o.connect(g).connect(this.ac.destination); if (key === 'gameover') this.playing = o; o.start(at); o.stop(at + (key === 'pass' ? 0.15 : 0.4));
   }
   async clear() { (await db()).transaction('s', 'readwrite').objectStore('s').clear(); this.sprites = {}; this.clips = {}; }
   blur(e: Event) { (e.target as HTMLElement).blur(); }
@@ -182,7 +182,7 @@ class App implements AfterViewInit {
     for (const p of this.pipes) {
       p.x -= 2.5;
       if (p.x < 98 && p.x + 64 > 62 && (this.y - 18 < p.gap - 80 || this.y + 18 > p.gap + 80)) hit = true;
-      if (!p.done && p.x + 64 < 62) { p.done = true; this.score++; }
+      if (!p.done && p.x + 64 < 62) { p.done = true; this.score++; this.play('pass'); }
     }
     this.pipes = this.pipes.filter(p => p.x > -64);
     if (hit) {
