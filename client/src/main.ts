@@ -101,7 +101,7 @@ class App implements AfterViewInit {
   private ac = new AudioContext();
   private state: 'ready' | 'play' | 'over' = 'ready';
   private y = 300; private v = 0; private score = 0; private overAt = 0;
-  private pipes: { x: number; gap: number; done: boolean }[] = [];
+  private pipes: { x: number; gap: number; half: number; done: boolean }[] = [];
   private sizes = { bird: [144, 144], pillar: [192, 1440], background: [720, 1200] };
 
   async ngAfterViewInit() {
@@ -171,17 +171,21 @@ class App implements AfterViewInit {
       if (performance.now() - this.overAt < 600) return;
       this.playing?.stop(); this.state = 'ready'; this.y = 300; this.pipes = []; this.score = 0; return;
     }
-    this.state = 'play'; this.v = -6.5;
+    this.state = 'play'; this.v = -5.8;
   }
   private step() {
     if (this.state !== 'play') return;
-    this.v += 0.35; this.y += this.v;
+    this.v += 0.28; this.y += this.v;
     const last = this.pipes[this.pipes.length - 1];
-    if (!last || last.x < 160) this.pipes.push({ x: 360, gap: 150 + Math.random() * 300, done: false });
+    const level = Math.min(this.score / 25, 1); // 0 = easy, 1 = hardest (from 25 points)
+    if (!last || last.x < 90 + 60 * level) {
+      const near = (last?.gap ?? 300) + (Math.random() - 0.5) * (160 + 140 * level);
+      this.pipes.push({ x: 360, gap: Math.max(160, Math.min(440, near)), half: 115 - 35 * level, done: false });
+    }
     let hit = this.y > 582 || this.y < 0;
     for (const p of this.pipes) {
-      p.x -= 2.5;
-      if (p.x < 98 && p.x + 64 > 62 && (this.y - 18 < p.gap - 80 || this.y + 18 > p.gap + 80)) hit = true;
+      p.x -= 1.8 + level;
+      if (p.x < 98 && p.x + 64 > 62 && (this.y - 14 < p.gap - p.half || this.y + 14 > p.gap + p.half)) hit = true;
       if (!p.done && p.x + 64 < 62) { p.done = true; this.score++; this.play('pass'); }
     }
     this.pipes = this.pipes.filter(p => p.x > -64);
@@ -195,7 +199,7 @@ class App implements AfterViewInit {
     g.fillStyle = '#8fd3ff'; g.fillRect(0, 0, 360, 600);
     if (s.background) g.drawImage(s.background, 0, 0, 360, 600);
     for (const p of this.pipes) {
-      const top = p.gap - 80, bottom = p.gap + 80;
+      const top = p.gap - p.half, bottom = p.gap + p.half;
       if (s.pillar) {
         g.save(); g.translate(p.x, top); g.scale(1, -1); g.drawImage(s.pillar, 0, 0, 64, 480); g.restore();
         g.drawImage(s.pillar, p.x, bottom, 64, 480);
