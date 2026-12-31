@@ -52,14 +52,14 @@ async function gamify(file: Blob, w: number, h: number, cut: boolean) {
   selector: 'app-root', standalone: true,
   template: `
   <main>
-    <canvas #game width="360" height="600" (pointerdown)="flap()"></canvas>
+    <canvas #game width="720" height="1200" (pointerdown)="flap()"></canvas>
     <aside>
       <h1>Wing It</h1>
       <p>Click the game or press Space to flap.</p>
       <h2>Pictures</h2>
       <label><input type="checkbox" checked #cut> Remove plain backdrop from the next flyer or pillar</label>
       @for (i of images; track i) {
-        <label>{{ i }} <input type="file" accept="image/*" (change)="image(i, $event, cut.checked)"></label>
+        <label class="pick">{{ i === 'bird' ? 'Flyer' : i === 'pillar' ? 'Pillar' : 'Background' }} <input type="file" accept="image/*" (change)="image(i, $event, cut.checked)"></label>
       }
       <h2>Sounds</h2>
       @for (s of sounds; track s) {
@@ -77,10 +77,20 @@ async function gamify(file: Blob, w: number, h: number, cut: boolean) {
     </aside>
   </main>`,
   styles: [`
-    main { display: flex; flex-wrap: wrap; gap: 24px; justify-content: center; font-family: 'Trebuchet MS', sans-serif; color: #1d2b53; }
-    canvas { border: 4px solid #1d2b53; image-rendering: pixelated; max-width: 100%; height: auto; align-self: flex-start; touch-action: none; }
-    aside { width: 300px; } label { display: block; margin: 8px 0; text-transform: capitalize; }
-    fieldset { border: 2px solid #1d2b53; margin-bottom: 12px; } input[type=range] { width: 100%; }`]
+    :host { display: block; min-height: 100vh; background: #15122b; color: #f4f1ff; font-family: 'Segoe UI', system-ui, sans-serif; }
+    main { display: flex; flex-wrap: wrap; gap: 24px; justify-content: center; align-items: flex-start; padding: 16px; }
+    canvas { width: min(100vw - 40px, (100vh - 40px) * .6); height: auto; border-radius: 16px; border: 4px solid #ffc53d; touch-action: none; cursor: pointer; }
+    aside { width: min(360px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; padding-right: 4px; }
+    h1 { margin: 0; font-size: 2.4rem; color: #ffc53d; } h2 { font-size: 1.2rem; margin: 20px 0 8px; }
+    label { display: block; margin: 8px 0; }
+    .pick, fieldset { background: #262147; border: 0; border-radius: 12px; padding: 12px; }
+    fieldset { margin: 0 0 12px; } legend { float: left; width: 100%; font-weight: 700; margin-bottom: 8px; }
+    fieldset input[type=file] { clear: both; }
+    input[type=file] { display: block; width: 100%; margin-top: 8px; color: #c9c3e8; }
+    input[type=file]::file-selector-button, button { font: 600 .95rem 'Segoe UI', sans-serif; background: #ffc53d; color: #15122b; border: 0; border-radius: 999px; padding: 9px 18px; margin-right: 10px; cursor: pointer; }
+    input[type=file]::file-selector-button:hover, button:hover { background: #ffdb85; }
+    :focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+    input[type=range] { width: 100%; accent-color: #ffc53d; } input[type=checkbox] { accent-color: #ffc53d; }`]
 })
 class App implements AfterViewInit {
   @ViewChild('game') ref!: ElementRef<HTMLCanvasElement>;
@@ -182,7 +192,7 @@ class App implements AfterViewInit {
   }
   private draw() {
     const g = this.ref.nativeElement.getContext('2d')!, s = this.sprites;
-    g.imageSmoothingEnabled = false;
+    g.setTransform(2, 0, 0, 2, 0, 0); g.imageSmoothingEnabled = false;
     g.fillStyle = '#8fd3ff'; g.fillRect(0, 0, 360, 600);
     if (s.background) g.drawImage(s.background, 0, 0, 360, 600);
     for (const p of this.pipes) {
@@ -197,11 +207,18 @@ class App implements AfterViewInit {
       g.fillStyle = '#7b4bb7'; g.beginPath(); g.arc(80, this.y, 20, 0, 7); g.fill();
       g.fillStyle = '#fff'; g.fillRect(84, this.y - 10, 9, 9); g.fillStyle = '#000'; g.fillRect(89, this.y - 7, 4, 4);
     }
-    g.fillStyle = '#1d2b53'; g.textAlign = 'center'; g.font = 'bold 36px Trebuchet MS';
-    g.fillText(String(this.score), 180, 60);
-    g.font = 'bold 22px Trebuchet MS';
-    if (this.state === 'ready') g.fillText('Tap to start', 180, 240);
-    if (this.state === 'over') g.fillText('Game over. Tap to retry', 180, 240);
+    g.textAlign = 'center'; g.lineJoin = 'round';
+    g.font = 'bold 48px Segoe UI, sans-serif'; g.lineWidth = 8; g.strokeStyle = '#000'; g.fillStyle = '#fff';
+    g.strokeText(String(this.score), 180, 64); g.fillText(String(this.score), 180, 64);
+    if (this.state === 'play') return;
+    const over = this.state === 'over';
+    g.fillStyle = 'rgba(12, 10, 28, .9)'; g.fillRect(40, 220, 280, 140);
+    g.strokeStyle = '#ffc53d'; g.lineWidth = 4; g.strokeRect(40, 220, 280, 140);
+    g.fillStyle = '#ffc53d'; g.font = 'bold 34px Segoe UI, sans-serif';
+    g.fillText(over ? 'Game over' : 'Ready?', 180, 270);
+    g.fillStyle = '#fff'; g.font = '20px Segoe UI, sans-serif';
+    if (over) g.fillText('Score: ' + this.score, 180, 306);
+    g.fillText(over ? 'Tap to retry' : 'Tap to start', 180, 340);
   }
 }
 bootstrapApplication(App).catch(console.error);
