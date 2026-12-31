@@ -1,0 +1,24 @@
+name: release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 8.0.x }
+      - run: cd client && npm install && npm run build
+      - run: |
+          mkdir out
+          for rid in win-x64 linux-x64 osx-arm64; do
+            dotnet publish host -c Release -r $rid --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o pub/$rid
+            (cd pub/$rid && zip -r ../../out/WingIt-$rid.zip .)
+          done
+      - uses: softprops/action-gh-release@v2
+        with: { files: out/*.zip }
