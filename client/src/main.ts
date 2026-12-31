@@ -47,6 +47,18 @@ async function gamify(file: Blob, w: number, h: number, cut: boolean) {
   return c;
 }
 
+interface Score { name: string; score: number; }
+function read<T>(key: string, fallback: T): T {
+  try { return JSON.parse(localStorage.getItem(key) ?? 'null') ?? fallback; } catch { return fallback; }
+}
+function save(key: string, value: unknown) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage blocked */ } }
+function fromLink(): Score | null {
+  try {
+    const v = JSON.parse(decodeURIComponent(location.hash.split('#beat=')[1]));
+    return { name: String(v.name).slice(0, 12), score: Number(v.score) || 0 };
+  } catch { return null; }
+}
+
 @Component({
   selector: 'app-root', standalone: true,
   template: `
@@ -55,6 +67,10 @@ async function gamify(file: Blob, w: number, h: number, cut: boolean) {
     <aside>
       <h1>Wing It</h1>
       <p>Click the game or press Space to flap.</p>
+      <label>Your name <input maxlength="12" [value]="name" (input)="setName($event)"></label>
+      <p>Best on this device: <b>{{ best.name }} {{ best.score }}</b></p>
+      @if (challenge) { <p>Challenge: beat {{ challenge.name }}'s {{ challenge.score }}</p> }
+      <button (click)="share(); blur($event)">Copy challenge link</button> <span>{{ note }}</span>
       <h2>Pictures</h2>
       <label><input type="checkbox" checked #cut> Remove plain backdrop from the next flyer or pillar</label>
       @for (i of images; track i) {
@@ -97,7 +113,15 @@ class App implements AfterViewInit {
   sounds: Snd[] = ['pass', 'gameover'];
   sprites: Partial<Record<Img, HTMLCanvasElement>> = {};
   clips: Partial<Record<Snd, Clip>> = {};
-  error = '';
+  error = ''; note = '';
+  name = read('wing-name', 'Player');
+  best: Score = read('wing-best', { name: '-', score: 0 });
+  challenge: Score | null = fromLink();
+  setName(e: Event) { this.name = (e.target as HTMLInputElement).value.trim() || 'Player'; save('wing-name', this.name); }
+  share() {
+    const link = 'https://d-dhanush.github.io/Wing-it/#beat=' + encodeURIComponent(JSON.stringify(this.best));
+    navigator.clipboard.writeText(link).then(() => this.note = 'Copied', () => this.note = link);
+  }
   private ac = new AudioContext();
   private state: 'ready' | 'play' | 'over' = 'ready';
   private y = 300; private v = 0; private score = 0; private overAt = 0;
@@ -190,7 +214,8 @@ class App implements AfterViewInit {
     }
     this.pipes = this.pipes.filter(p => p.x > -64);
     if (hit) {
-      this.state = 'over'; this.overAt = performance.now(); this.play('gameover');
+      this.state = 'over'; this.overAt = performance.now();
+      if (this.score > this.best.score) { this.best = { name: this.name, score: this.score }; save('wing-best', this.best); } this.play('gameover');
     }
   }
   private draw() {
@@ -222,6 +247,8 @@ class App implements AfterViewInit {
     g.fillStyle = '#fff'; g.font = '20px Segoe UI, sans-serif';
     if (over) g.fillText('Score: ' + this.score, 180, 306);
     g.fillText(over ? 'Tap to retry' : 'Tap to start', 180, 340);
+    g.fillStyle = 'rgba(12, 10, 28, .9)'; g.fillRect(40, 370, 280, 40);
+    g.fillStyle = '#ffc53d'; g.fillText('Best: ' + this.best.name + ' ' + this.best.score, 180, 397);
   }
 }
 bootstrapApplication(App).catch(console.error);
