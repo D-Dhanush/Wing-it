@@ -24,7 +24,7 @@ async function get(key: string): Promise<any> {
 async function gamify(file: Blob, w: number, h: number, cut: boolean) {
   const bmp = await createImageBitmap(file);
   const c = document.createElement('canvas'); c.width = w; c.height = h;
-  const g = c.getContext('2d')!;
+  const g = c.getContext('2d')!; g.imageSmoothingQuality = 'high';
   const s = Math.max(w / bmp.width, h / bmp.height);
   g.drawImage(bmp, (w - bmp.width * s) / 2, (h - bmp.height * s) / 2, bmp.width * s, bmp.height * s);
   const data = g.getImageData(0, 0, w, h), p = data.data;
@@ -43,7 +43,6 @@ async function gamify(file: Blob, w: number, h: number, cut: boolean) {
       }
     }
   }
-  for (let i = 0; i < p.length; i += 4) for (let k = 0; k < 3; k++) p[i+k] = Math.round(p[i+k] / 32) * 32;
   g.putImageData(data, 0, 0);
   return c;
 }
@@ -95,7 +94,7 @@ async function gamify(file: Blob, w: number, h: number, cut: boolean) {
 class App implements AfterViewInit {
   @ViewChild('game') ref!: ElementRef<HTMLCanvasElement>;
   images: Img[] = ['bird', 'pillar', 'background'];
-  sounds: Snd[] = ['crash', 'gameover'];
+  sounds: Snd[] = ['gameover'];
   sprites: Partial<Record<Img, HTMLCanvasElement>> = {};
   clips: Partial<Record<Snd, Clip>> = {};
   error = '';
@@ -103,7 +102,7 @@ class App implements AfterViewInit {
   private state: 'ready' | 'play' | 'over' = 'ready';
   private y = 300; private v = 0; private score = 0; private overAt = 0;
   private pipes: { x: number; gap: number; done: boolean }[] = [];
-  private sizes = { bird: [48, 48], pillar: [64, 480], background: [180, 300] };
+  private sizes = { bird: [144, 144], pillar: [192, 1440], background: [720, 1200] };
 
   async ngAfterViewInit() {
     let last = performance.now(), acc = 0;
@@ -144,18 +143,19 @@ class App implements AfterViewInit {
     if (c.end <= c.start) side === 'start' ? c.end = Math.min(c.start + 0.1, c.buf.duration) : c.start = Math.max(c.end - 0.1, 0);
     const x = await get(key); await put(key, { ...x, start: c.start, end: c.end });
   }
-  play(key: Snd, delay = 0) {
-    this.ac.resume();
-    const c = this.clips[key], at = this.ac.currentTime + delay;
+  private playing?: AudioScheduledSourceNode;
+  play(key: Snd) {
+    this.ac.resume(); this.playing?.stop();
+    const c = this.clips[key], at = this.ac.currentTime;
     if (c) {
-      const src = this.ac.createBufferSource(); src.buffer = c.buf; src.connect(this.ac.destination);
+      const src = this.ac.createBufferSource(); src.buffer = c.buf; src.connect(this.ac.destination); this.playing = src;
       src.start(at, c.start, Math.max(c.end - c.start, 0.1)); return;
     }
     const o = this.ac.createOscillator(), g = this.ac.createGain();
     o.type = 'square'; o.frequency.setValueAtTime(key === 'crash' ? 180 : 440, at);
     o.frequency.exponentialRampToValueAtTime(key === 'crash' ? 40 : 110, at + 0.4);
     g.gain.setValueAtTime(0.15, at); g.gain.exponentialRampToValueAtTime(0.001, at + 0.4);
-    o.connect(g).connect(this.ac.destination); o.start(at); o.stop(at + 0.4);
+    o.connect(g).connect(this.ac.destination); this.playing = o; o.start(at); o.stop(at + 0.4);
   }
   async clear() { (await db()).transaction('s', 'readwrite').objectStore('s').clear(); this.sprites = {}; this.clips = {}; }
   blur(e: Event) { (e.target as HTMLElement).blur(); }
@@ -169,7 +169,7 @@ class App implements AfterViewInit {
     this.ac.resume();
     if (this.state === 'over') {
       if (performance.now() - this.overAt < 600) return;
-      this.state = 'ready'; this.y = 300; this.pipes = []; this.score = 0; return;
+      this.playing?.stop(); this.state = 'ready'; this.y = 300; this.pipes = []; this.score = 0; return;
     }
     this.state = 'play'; this.v = -6.5;
   }
@@ -186,23 +186,22 @@ class App implements AfterViewInit {
     }
     this.pipes = this.pipes.filter(p => p.x > -64);
     if (hit) {
-      this.state = 'over'; this.overAt = performance.now(); this.play('crash');
-      const c = this.clips.crash; this.play('gameover', c ? c.end - c.start : 0.4);
+      this.state = 'over'; this.overAt = performance.now(); this.play('gameover');
     }
   }
   private draw() {
     const g = this.ref.nativeElement.getContext('2d')!, s = this.sprites;
-    g.setTransform(2, 0, 0, 2, 0, 0); g.imageSmoothingEnabled = false;
+    g.setTransform(2, 0, 0, 2, 0, 0); g.imageSmoothingQuality = 'high';
     g.fillStyle = '#8fd3ff'; g.fillRect(0, 0, 360, 600);
     if (s.background) g.drawImage(s.background, 0, 0, 360, 600);
     for (const p of this.pipes) {
       const top = p.gap - 80, bottom = p.gap + 80;
       if (s.pillar) {
-        g.save(); g.translate(p.x, top); g.scale(1, -1); g.drawImage(s.pillar, 0, 0); g.restore();
-        g.drawImage(s.pillar, p.x, bottom);
+        g.save(); g.translate(p.x, top); g.scale(1, -1); g.drawImage(s.pillar, 0, 0, 64, 480); g.restore();
+        g.drawImage(s.pillar, p.x, bottom, 64, 480);
       } else { g.fillStyle = '#c2572b'; g.fillRect(p.x, 0, 64, top); g.fillRect(p.x, bottom, 64, 600 - bottom); }
     }
-    if (s.bird) g.drawImage(s.bird, 56, this.y - 24);
+    if (s.bird) g.drawImage(s.bird, 56, this.y - 24, 48, 48);
     else {
       g.fillStyle = '#7b4bb7'; g.beginPath(); g.arc(80, this.y, 20, 0, 7); g.fill();
       g.fillStyle = '#fff'; g.fillRect(84, this.y - 10, 9, 9); g.fillStyle = '#000'; g.fillRect(89, this.y - 7, 4, 4);
